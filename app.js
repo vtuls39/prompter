@@ -6,6 +6,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
 /* ================= instellingen ================= */
+const VERSIE = '2026-12-11.3';   // ophogen bij elke publicatie: staat in Instellingen en in de diagnose
 const KEY_SET = 'prompter.settings', KEY_SCRIPT = 'prompter.script';
 const DEFAULTS = {
   fontSize: innerWidth < 600 ? 32 : 48, width: innerWidth < 600 ? 100 : 80, readPos: 30, highlight: '#ffd400', mirror: false,
@@ -249,7 +250,7 @@ function startSpeech() {
   }
   stopSpeech();
   recogWanted = true; recogFails = 0;
-  logDiag('stemvolgen aan', `${S.lang} · ${navigator.userAgent}`);
+  logDiag('stemvolgen aan', `versie ${VERSIE} · ${S.lang} · opname ${S.record ? 'aan' : 'uit'} · ${navigator.userAgent}`);
   spawnRecog();
   watchdog = setInterval(() => {
     if (recogWanted && !recogLive && performance.now() - recogLastStart > 3000) { logDiag('waakhond herstart'); spawnRecog(); }
@@ -982,6 +983,7 @@ async function openSettings() {
     if (el.type === 'checkbox') el.checked = !!S[el.name]; else el.value = S[el.name];
   }
   showOutputs();
+  $('#versie').textContent = 'versie ' + VERSIE;
   $('#dlgSettings').showModal();
 }
 function showOutputs() {
