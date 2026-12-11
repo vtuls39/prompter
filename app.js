@@ -1139,6 +1139,7 @@ updateButtons();
   const sup = [];
   if (!SR) sup.push('⚠ Spraakherkenning ontbreekt in deze browser (gebruik Chrome, Edge of Safari).');
   if (!window.MediaRecorder) sup.push('⚠ Audio-opname wordt hier niet ondersteund.');
+  if (!window.isSecureContext) sup.push('⚠ Deze pagina is niet beveiligd (geen https), dus de microfoon werkt niet. Open Prompter via https://vtuls39.github.io/prompter/');
   $('#support').textContent = sup.join(' ') || 'Tip: Chrome of Edge geeft de beste stemherkenning.';
   try {
     const saved = JSON.parse(localStorage.getItem(KEY_SCRIPT) || 'null');

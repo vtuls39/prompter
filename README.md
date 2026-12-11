@@ -59,6 +59,12 @@ Klik op een woord (als de prompter stilstaat) om vanaf daar te beginnen.
 
 ## Gebruiken
 
+### Op Android: niet downloaden, maar de link openen
+Open **https://vtuls39.github.io/prompter/** in Chrome en kies ⋮ → **App installeren**. Download de bestanden **niet**
+om `index.html` vanuit Bestanden te openen: Android laat een los geopend bestand de rest van de app (`app.js`, `style.css`)
+niet laden en geeft het geen toegang tot de microfoon. Je ziet dan wel knoppen, maar ze doen niets. De app laat in dat
+geval een uitlegscherm zien met de link.
+
 ### Op je computer, direct
 Dubbelklik `index.html` en open in **Chrome** of **Edge**. Werkt, maar de browser vraagt dan vaak opnieuw om microfoontoegang.
 

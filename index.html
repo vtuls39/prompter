@@ -152,5 +152,27 @@
 </dialog>
 
 <script src="app.js"></script>
+<script>
+/* Vangnet: kan app.js niet laden (bv. index.html los geopend vanuit Bestanden op Android, of geen
+   internet bij de eerste keer), dan doet geen enkele knop iets. Laat dan uitleg zien i.p.v. een dode pagina. */
+addEventListener('load', function () {
+  if (window.prompter) return;
+  var los = !/^https?:$/.test(location.protocol);
+  var d = document.createElement('div');
+  d.id = 'laadfout';
+  d.setAttribute('style', 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:99;background:#000;color:#eee;' +
+    'font:17px/1.55 system-ui,sans-serif;padding:24px;overflow:auto;box-sizing:border-box;overflow-wrap:anywhere');
+  d.innerHTML = '<h2 style="color:#ffd400;margin-top:0">Prompter kan niet starten</h2>' +
+    (los
+      ? '<p>Je hebt <b>index.html</b> los geopend als bestand. Een telefoon (en soms ook een computer) laat een ' +
+        'pagina die zo geopend is de andere bestanden van de app niet laden, en ook niet je microfoon gebruiken.</p>'
+      : '<p>Het programma kon niet worden geladen. Controleer je internetverbinding en ververs de pagina.</p>') +
+    '<p><a href="https://vtuls39.github.io/prompter/" style="display:inline-block;background:#1d6b3c;color:#fff;' +
+    'padding:12px 18px;border-radius:10px;text-decoration:none;font-weight:600">Open Prompter online</a></p>' +
+    '<p>Tip: kies daarna in Chrome <b>&#8942; &rarr; App installeren</b> (of <b>Toevoegen aan startscherm</b>). ' +
+    'Dan staat Prompter als app op je telefoon en werkt hij ook zonder internet.</p>';
+  document.body.appendChild(d);
+});
+</script>
 </body>
 </html>

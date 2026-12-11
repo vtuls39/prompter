@@ -283,6 +283,24 @@ test('Opslaan in bronbestand, niet-opgeslagen markering, conflict, herladen', as
   eq(r.onthouden, '__prompter_test.md', 'bestand onthouden');
 });
 
+/* ---------------- los geopend (Android) ---------------- */
+test('Zonder app.js (los geopend bestand): uitleg in plaats van dode knoppen', async () => {
+  const html = await (await fetch('../index.html', { cache: 'reload' })).text();
+  const f = document.createElement('iframe');
+  f.srcdoc = html.replace('<head>', '<head><base href="' + new URL('../bestaat-niet/', location.href) + '">');
+  const box = document.getElementById('frames'); box.innerHTML = ''; box.append(f);
+  await new Promise(r => f.onload = r);
+  await new Promise(r => setTimeout(r, 200));
+  const d = f.contentWindow.document.getElementById('laadfout');
+  ok(d, 'uitlegscherm verschijnt');
+  ok(d.querySelector('a[href="https://vtuls39.github.io/prompter/"]'), 'link naar de online app');
+});
+
+test('Gewoon geladen: geen uitlegscherm', async ({ w }) => {
+  await new Promise(r => setTimeout(r, 100));
+  ok(!w.document.getElementById('laadfout'), 'geen laadfout bij normale start');
+});
+
 /* ---------------- runner ---------------- */
 const out = document.getElementById('out');
 window.__results = { done: false, passed: 0, failed: 0, tests: [] };
