@@ -54,6 +54,7 @@ async function freshApp() {
   const w = f.contentWindow;
   // even wachten tot app.js klaar is
   for (let i = 0; i < 50 && !w.prompter; i++) await new Promise(r => setTimeout(r, 50));
+  if (!w.prompter) throw new Error('app.js is niet geladen — syntaxfout? Kijk in de console van de testpagina.');
   w.eval(`
     window.__W = ms => new Promise(r => setTimeout(r, ms));
     window.__R = (t, fin) => { const r = [{ transcript: t }]; r.isFinal = fin; return r; };
@@ -146,6 +147,47 @@ test('Bewust herhaalde zin (5+ woorden) springt wel terug', async ({ inApp }) =>
     return lines[curLine].text;
   }, VOORBEELD_FIXTURE);
   eq(r, 'ik dacht altijd dat het een smoes was om te wandelen.', 'terug naar herhaalde zin');
+});
+
+test('Android: herkenning stopt na elke zin, herstart mislukt eerst → luistert toch verder', async ({ inApp }) => {
+  const r = await inApp(async () => {
+    // Nep-spraakherkenning die zich gedraagt als Chrome op Android
+    window.__fake = { lastEnd: 0, current: null, starts: 0 };
+    SR = class {
+      start() {
+        if (performance.now() - __fake.lastEnd < 400) { const e = new Error('nog bezet'); e.name = 'InvalidStateError'; throw e; }
+        __fake.current = this; __fake.starts++;
+        setTimeout(() => this.onstart && this.onstart(), 10);
+      }
+      abort() {} stop() {}
+      say(text) {   // één definitief resultaat, daarna stopt Android de sessie
+        const res = [{ transcript: text }]; res.isFinal = true;
+        this.onresult && this.onresult({ resultIndex: 0, results: [res] });
+        setTimeout(() => { __fake.lastEnd = performance.now(); this.onend && this.onend(); }, 30);
+      }
+    };
+    S.mode = 'speech'; S.record = false;
+    loadText(SAMPLE, 'voorbeeld.md'); gotoLine(0);
+    await begin();
+    const waitLive = async () => { for (let i = 0; i < 60 && !recogLive; i++) await __W(50); return recogLive; };
+    const out = { regels: [] };
+    await waitLive();
+    __fake.current.say('hoi allemaal en welkom terug op het kanaal'); out.regels.push(curLine);
+    out.livetweede = await waitLive();
+    __fake.current.say('vandaag laat ik je zien hoe je met gratis software een teleprompter gebruikt die je stem volgt'); out.regels.push(curLine);
+    out.livederde = await waitLive();
+    __fake.current.say('je schrijft je script gewoon in een markdown bestand'); out.regels.push(curLine);
+    out.indicator = document.querySelector('#micState').className;
+    out.mislukt = diag.filter(d => d.type === 'start mislukt').length;
+    out.starts = __fake.starts;
+    await stop();
+    out.indicatorNaStop = document.querySelector('#micState').hidden;
+    return out;
+  });
+  eq(r.regels, [1, 2, 3], 'markering loopt mee over drie zinnen');
+  ok(r.livetweede && r.livederde, 'luistert weer na elke stop');
+  ok(r.mislukt >= 1, 'mislukte herstart is opgevangen (' + r.mislukt + 'x)');
+  eq(r.indicatorNaStop, true, 'indicator weg na stop');
 });
 
 /* ---------------- ondertitels uitlijnen ---------------- */

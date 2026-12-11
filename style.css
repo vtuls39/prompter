@@ -150,3 +150,10 @@ input[type=color] { width: 100%; height: 34px; background: none; border: 1px sol
 #btnEdit.dirty { border-color: var(--hl); }
 #btnEdit.dirty::after { content: ' •'; color: var(--hl); }
 #editTarget { margin: .5rem 0 0; min-height: 1em; }
+/* luister-indicator rechtsonder: groen = luistert, oranje = start opnieuw, rood = werkt niet */
+#micState { position: fixed; right: 12px; bottom: 12px; z-index: 7; width: 34px; height: 34px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 17px; pointer-events: none; transition: background .2s; }
+#micState[hidden] { display: none; }
+#micState.live { background: rgba(40,140,70,.85); }
+#micState.herstart { background: rgba(200,140,20,.9); }
+#micState.fout { background: rgba(190,40,40,.95); }

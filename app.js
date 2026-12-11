@@ -184,40 +184,82 @@ function resync(from, tail, allowBack) {
 }
 
 let recog = null, recogWanted = false, lastFinal = '', heardTimer = 0;
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recogLive = false, recogLastStart = 0, recogFails = 0, watchdog = 0;
+let SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
+/* Diagnoselog: wat de spraakherkenning deed (komt mee met elke take, te downloaden als .txt) */
+let diag = [];
+function logDiag(type, detail = '') {
+  diag.push({ t: recorder ? recTime() : performance.now() / 1000, type, detail: String(detail).slice(0, 120) });
+  if (diag.length > 2000) diag.shift();
+}
+function setMicState(st, msg) {
+  const el = $('#micState');
+  el.hidden = st === 'uit';
+  el.className = st;
+  el.textContent = { live: '🎙', herstart: '↻', fout: '⚠' }[st] || '';
+  el.title = msg || { live: 'Luistert', herstart: 'Spraakherkenning start opnieuw…', fout: 'Spraakherkenning werkt niet' }[st] || '';
+}
+
+/* Android (en soms Chrome op desktop) stopt de herkenning na elke zin of stilte. We starten dan steeds
+   een nieuwe sessie; lukt dat niet meteen (microfoon nog bezet), dan proberen we het opnieuw, en een
+   waakhond let erop dat er altijd geluisterd wordt zolang de prompter loopt. */
+function spawnRecog() {
+  if (!recogWanted) return;
+  if (recog) { recog.onstart = recog.onend = recog.onerror = recog.onresult = null; try { recog.abort(); } catch {} }
+  const r = new SR();
+  r.lang = S.lang;
+  r.continuous = true;
+  r.interimResults = true;
+  r.maxAlternatives = 1;
+  r.onstart = () => { if (r !== recog) return; recogLive = true; recogFails = 0; setMicState('live'); logDiag('luistert'); };
+  r.onresult = e => { if (r !== recog) return; recogLive = true; onSpeech(e); };
+  r.onerror = e => {
+    if (r !== recog) return;
+    logDiag('fout', e.error);
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      recogWanted = false; setMicState('fout', 'Geen toegang tot de microfoon');
+      toast('Geen toegang tot de microfoon voor spraakherkenning.', 5000);
+    } else if (e.error === 'network') {
+      toast('Spraakherkenning heeft een internetverbinding nodig.', 5000);
+    } else if (e.error === 'audio-capture') {
+      setMicState('herstart', 'Microfoon even bezet, probeert opnieuw…');
+    }
+  };
+  r.onend = () => {
+    if (r !== recog) return;
+    recogLive = false; lastFinal = '';
+    logDiag('gestopt');
+    if (recogWanted) { setMicState('herstart'); setTimeout(spawnRecog, 250); }
+  };
+  recog = r; lastFinal = '';
+  recogLastStart = performance.now();
+  try { r.start(); }
+  catch (err) {
+    recogFails++;
+    logDiag('start mislukt', err.name || err.message);
+    setMicState('herstart');
+    setTimeout(spawnRecog, Math.min(2000, 300 * recogFails));
+  }
+}
 function startSpeech() {
   if (!SR) {
     toast('Deze browser kan geen spraak herkennen. Gebruik Chrome, Edge of Safari — of kies "Vast tempo"/"Handmatig".', 6000);
     return;
   }
   stopSpeech();
-  recog = new SR();
-  recog.lang = S.lang;
-  recog.continuous = true;
-  recog.interimResults = true;
-  recog.maxAlternatives = 1;
-  lastFinal = '';
-  recog.onresult = onSpeech;
-  recog.onerror = e => {
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-      recogWanted = false; toast('Geen toegang tot de microfoon voor spraakherkenning.', 5000);
-    } else if (e.error === 'network') {
-      toast('Spraakherkenning heeft een internetverbinding nodig (Chrome/Edge).', 5000);
-    } else if (e.error === 'audio-capture') {
-      toast('Geen microfoon gevonden.', 5000);
-    }
-  };
-  recog.onend = () => {
-    lastFinal = '';
-    if (recogWanted && recog) setTimeout(() => { try { recogWanted && recog && recog.start(); } catch {} }, 150);
-  };
-  recogWanted = true;
-  try { recog.start(); } catch {}
+  recogWanted = true; recogFails = 0;
+  logDiag('stemvolgen aan', `${S.lang} · ${navigator.userAgent}`);
+  spawnRecog();
+  watchdog = setInterval(() => {
+    if (recogWanted && !recogLive && performance.now() - recogLastStart > 3000) { logDiag('waakhond herstart'); spawnRecog(); }
+  }, 1000);
 }
 function stopSpeech() {
-  recogWanted = false;
-  if (recog) { recog.onend = null; try { recog.abort(); } catch {} recog = null; }
+  recogWanted = false; recogLive = false;
+  clearInterval(watchdog);
+  if (recog) { recog.onstart = recog.onend = recog.onerror = recog.onresult = null; try { recog.abort(); } catch {} recog = null; }
+  setMicState('uit');
 }
 function onSpeech(e) {
   let interim = '';
@@ -226,6 +268,7 @@ function onSpeech(e) {
     const r = e.results[i];
     let txt = r[0].transcript;
     if (r.isFinal) {
+      logDiag('definitief', txt);
       // Android herhaalt soms de vorige zin in een nieuw resultaat: alleen het nieuwe deel verwerken
       if (lastFinal && txt.startsWith(lastFinal)) txt = txt.slice(lastFinal.length);
       lastFinal = r[0].transcript;
@@ -491,6 +534,7 @@ function startRecorder(stream) {
   recorder.ondataavailable = e => { if (e.data.size) recChunks.push(e.data); };
   recorder.start(1000);
   recT0 = performance.now(); recPausedAcc = 0; recPausedAt = 0; recLog = [];
+  diag = []; logDiag('opname gestart', recMime);
   document.body.classList.add('recording');
   timerInt = setInterval(() => { $('#timer').textContent = fmtTime(recTime()); }, 250);
   startMeter(stream);
@@ -521,7 +565,7 @@ function noteSaid(lo, hi) {
 function finishRecording() {
   return new Promise(resolve => {
     if (!recorder) return resolve(null);
-    const r = recorder, duration = recTime(), log = recLog;
+    const r = recorder, duration = recTime(), log = recLog, diagLog = diag.slice();
     r.onstop = () => {
       const blob = new Blob(recChunks, { type: recMime });
       recStream.getTracks().forEach(t => t.stop());
@@ -531,7 +575,7 @@ function finishRecording() {
       const n = takes.length + 1;
       const base = scriptName.replace(/\.(md|markdown|txt)$/i, '').replace(/[^\w\-]+/g, '_') || 'opname';
       const take = {
-        name: `${base}_take${n}_${stamp()}`, blob, mime: recMime, duration, log,
+        name: `${base}_take${n}_${stamp()}`, blob, mime: recMime, duration, log, diag: diagLog,
         url: URL.createObjectURL(blob), saved: false,
       };
       takes.push(take);
@@ -850,6 +894,7 @@ function renderTakes() {
         <button type="button" data-a="srt" title="Ondertitels voor YouTube">⬇ Ondertitels .srt</button>
         <button type="button" data-a="chap" title="Kopieer tijdstempels voor in je videobeschrijving">📋 Hoofdstukken</button>
         ${navigator.canShare ? '<button type="button" data-a="share">Delen…</button>' : ''}
+        <button type="button" data-a="diag" title="Wat de spraakherkenning deed — handig bij problemen">🩺 Diagnose</button>
         <button type="button" data-a="del" class="danger">Verwijder</button>
       </div>`;
     $('b', div).textContent = t.name;
@@ -873,6 +918,9 @@ function renderTakes() {
       } else if (a === 'share') {
         const f = new File([t.blob], `${t.name}.${ext}`, { type: t.mime });
         try { await navigator.share({ files: [f], title: t.name }); t.saved = true; } catch {}
+      } else if (a === 'diag') {
+        const txt = (t.diag || []).map(d => `${d.t.toFixed(2).padStart(8)}s  ${d.type.padEnd(18)} ${d.detail}`).join('\n');
+        download(new Blob([txt || '(leeg)'], { type: 'text/plain' }), t.name + '_diagnose.txt');
       } else if (a === 'del') {
         if (!t.saved && !confirm('Deze opname is nog niet gedownload. Toch verwijderen?')) return;
         URL.revokeObjectURL(t.url);

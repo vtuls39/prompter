@@ -88,7 +88,8 @@ en open `http://localhost:8765`.
 
 - **Stemvolgen werkt in Chrome, Edge en Safari** (niet in Firefox en Brave). Kies daar *Vast tempo* of *Handmatig*.
 - In Chrome/Edge gaat de spraakherkenning via de servers van Google/Microsoft: je hebt **internet nodig** en je stem wordt daarvoor verstuurd. De **opname zelf blijft lokaal**.
-- **Android**: Chrome's spraakherkenning stopt soms even en start dan vanzelf opnieuw (je hoort soms een piepje). Als opnemen + stemvolgen tegelijk op jouw telefoon niet goed gaat, gebruik dan de telefoon als prompter en neem op met een losse recorder of je camera.
+- **Luister-indicator** rechtsonder tijdens het stemvolgen: 🎙 groen = luistert, ↻ oranje = start opnieuw, ⚠ rood = werkt niet.
+- **Android**: Chrome stopt de spraakherkenning na elke zin; Prompter start hem steeds automatisch opnieuw (je hoort soms een piepje). Loopt de markering toch niet mee, download dan bij de take **🩺 Diagnose** en stuur die mee. Als opnemen + stemvolgen tegelijk op jouw telefoon niet goed gaat, gebruik dan de telefoon als prompter en neem op met een losse recorder of je camera.
 - **Op Android** kan de browser je originele bestand niet overschrijven. Je aanpassingen werken wel direct in de app; bewaar ze met **⬇ Download .md** of **Delen… → Dropbox**.
 - Opnames staan **alleen in het geheugen** tot je ze downloadt. De app waarschuwt als je wilt sluiten met niet-opgeslagen takes.
 - Ondertitel-tijden zijn een goede benadering (de spraakherkenning heeft ~0,5 s vertraging). YouTube kan ze ook zelf strak zetten via *Ondertitels → Transcript uploaden → automatisch synchroniseren*.
