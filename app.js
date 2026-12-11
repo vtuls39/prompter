@@ -6,7 +6,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
 /* ================= instellingen ================= */
-const VERSIE = '2026-12-11.4';   // ophogen bij elke publicatie: staat in Instellingen en in de diagnose
+const VERSIE = '2026-12-11.5';   // ophogen bij elke publicatie: staat in Instellingen en in de diagnose
 const KEY_SET = 'prompter.settings', KEY_SCRIPT = 'prompter.script';
 const DEFAULTS = {
   fontSize: innerWidth < 600 ? 32 : 48, width: innerWidth < 600 ? 100 : 80, readPos: 30, highlight: '#ffd400', mirror: false,
@@ -169,6 +169,27 @@ function follow(from, spoken, allowBack = true) {
   }
   return p;
 }
+/* Even stil na een bijna uitgesproken regel? Dan de regel afronden. Een laatste woord dat de herkenning
+   verkeerd verstaat ("markdown-bestand" → "markt anders stand") hield de markering anders vast tot je
+   aan de volgende zin begon. */
+const PAUZE_MS = 700;
+let pauseTimer = 0;
+function heardSpeech(isFinal) {
+  clearTimeout(pauseTimer);
+  if (isFinal) finishLineOnPause(); else pauseTimer = setTimeout(finishLineOnPause, PAUZE_MS);
+}
+function finishLineOnPause() {
+  if (state !== 'running' || pos < 0 || pos >= words.length - 1) return;
+  const li = words[pos].line;
+  if (words[pos + 1].line !== li) return;                 // regel is al af
+  let end = pos;
+  while (end + 1 < words.length && words[end + 1].line === li) end++;
+  const left = end - pos, said = pos - lines[li].wordStart + 1;
+  if (left > 2 || said < left) return;                   // nog te veel over: gewoon wachten
+  logDiag('regel afgerond', `${left} woord(en) niet herkend`);
+  committed = Math.max(committed, end);
+  setPos(end);
+}
 function seqMatch(arr, s) {
   return arr.every((w, j) => s + j < words.length && s + j >= 0 && similar(w, words[s + j].norm));
 }
@@ -214,7 +235,11 @@ function spawnRecog() {
   r.interimResults = true;
   r.maxAlternatives = 1;
   r.onstart = () => { if (r !== recog) return; recogLive = true; recogFails = 0; setMicState('live'); logDiag('luistert'); };
-  r.onresult = e => { if (r !== recog) return; recogLive = true; recogHeardAt = performance.now(); onSpeech(e); };
+  r.onresult = e => {
+    if (r !== recog) return;
+    recogLive = true; recogHeardAt = performance.now(); onSpeech(e);
+    heardSpeech(e.results[e.results.length - 1].isFinal);
+  };
   r.onerror = e => {
     if (r !== recog) return;
     logDiag('fout', e.error);
@@ -293,13 +318,17 @@ async function startLocal() {
   if (local !== mine || !recogWanted) { if (mine.own) mine.stream.getTracks().forEach(t => t.stop()); return; }
   const ctx = mine.ctx = new (window.AudioContext || window.webkitAudioContext)();
   const rec = mine.rec = new model.KaldiRecognizer(ctx.sampleRate);
+  let lastPartial = '';
   const feed = (text, isFinal) => {
     if (local !== mine || !text) return;
+    if (!isFinal) { if (text === lastPartial) return; lastPartial = text; logDiag('voorlopig', text.split(' ').slice(-6).join(' ')); }
+    else lastPartial = '';
     recogLive = true;
     const r = [{ transcript: text }]; r.isFinal = isFinal;
     lastFinal = '';                       // Vosk herhaalt eerdere zinnen niet
     onSpeech({ resultIndex: 0, results: [r] });
     lastFinal = '';
+    heardSpeech(isFinal);
   };
   rec.on('partialresult', m => feed(m.result.partial, false));
   rec.on('result', m => feed(m.result.text, true));
@@ -352,6 +381,7 @@ function startSpeech() {
 }
 function stopSpeech() {
   recogWanted = false; recogLive = false;
+  clearTimeout(pauseTimer);
   stopLocal();
   clearInterval(watchdog);
   if (recog) { recog.onstart = recog.onend = recog.onerror = recog.onresult = null; try { recog.abort(); } catch {} recog = null; }
@@ -497,6 +527,7 @@ function setLine(li, force) {
   });
   scrollToLine(li, force);
   logLine(li);
+  if (state === 'running') logDiag('regel', `${li}: ${lines[li] ? lines[li].text.slice(0, 50) : ''}`);
 }
 function scrollToLine(li, instant) {
   const l = lines[li]; if (!l) return;

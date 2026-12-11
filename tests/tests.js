@@ -234,6 +234,27 @@ test('Eigen herkenning (Vosk): luistert mee met de opname-microfoon, markering l
   ok(r.verwijderd, 'herkenner opgeruimd na stop');
 });
 
+test('Pauze na bijna uitgesproken regel: verkeerd verstaan laatste woord houdt de markering niet vast', async ({ inApp }) => {
+  const r = await inApp(async () => {
+    loadText('Je schrijft je script gewoon in een markdown-bestand.\n\nElke zin wordt een regel op het scherm.\n\nDit is een vrij lange zin met heel veel woorden erin.', 't.md');
+    gotoLine(0); state = 'running';
+    const out = {};
+    const say = (txt, fin) => { const res = [{ transcript: txt }]; res.isFinal = fin; lastFinal = ''; onSpeech({ resultIndex: 0, results: [res] }); heardSpeech(fin); };
+    say('je schrijft je script gewoon in de markt anders', false);
+    out.voorPauze = curLine;
+    await __W(PAUZE_MS + 150);
+    out.naPauze = curLine;
+    gotoLine(2); state = 'running';
+    say('dit is een vrij lange', true);      // nog 6 woorden over: niet afronden
+    out.halverwege = curLine;
+    state = 'idle';
+    return out;
+  });
+  eq(r.voorPauze, 0, 'tijdens het praten blijft de regel staan');
+  eq(r.naPauze, 1, 'na een korte pauze door naar de volgende regel');
+  eq(r.halverwege, 2, 'halve zin + pauze: blijft staan');
+});
+
 test('Automatisch kiezen: telefoon + opname → eigen, anders Google', async ({ inApp }) => {
   const r = await inApp(() => {
     const keep = { ...S }, out = {};
