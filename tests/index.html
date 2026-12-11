@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Prompter — tests</title>
+<style>
+  body { font: 15px system-ui, sans-serif; background: #111; color: #ddd; margin: 2rem; }
+  button { font: inherit; padding: .5rem 1rem; border-radius: 8px; border: 1px solid #2c9152; background: #1d6b3c; color: #fff; cursor: pointer; }
+  table { border-collapse: collapse; margin-top: 1rem; width: 100%; }
+  td { border-bottom: 1px solid #2a2a2a; padding: .35rem .6rem; vertical-align: top; }
+  .ok { color: #4c4; } .fail { color: #f55; } .run { color: #eb3; }
+  pre { margin: .3rem 0 0; white-space: pre-wrap; color: #f99; font-size: 13px; }
+  #frames { position: fixed; right: 0; bottom: 0; width: 480px; height: 320px; opacity: .25; pointer-events: none; }
+  #frames iframe { width: 100%; height: 100%; border: 0; }
+</style>
+</head>
+<body>
+<h1>Prompter — automatische tests</h1>
+<p>Draait de app in een verborgen venster en loopt alle scenario's na. Je eigen script en instellingen worden na afloop teruggezet.</p>
+<button id="run">▶ Tests starten</button> <span id="summary"></span>
+<table id="out"></table>
+<div id="frames"></div>
+<script src="tests.js"></script>
+</body>
+</html>

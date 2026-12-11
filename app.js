@@ -78,7 +78,7 @@ function parseMarkdown(md) {
       flush(); out.push({ type: 'heading', level: m[1].length, text: stripInline(m[2]) }); continue;
     }
     if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) { flush(); out.push({ type: 'break' }); continue; }
-    // een regel die helemaal *cursief* of **vet** is = een kopje (bv. *Hook* of **1. Het ritme kalmeert**)
+    // een regel die helemaal *cursief* of **vet** is = een kopje (bv. *Hook* of **1. Eerste punt**)
     if ((m = line.match(/^\s*(\*\*|__|\*|_)([^*_]+?)\1\s*:?\s*$/))) {
       flush(); out.push({ type: 'heading', level: 2, text: stripInline(m[2]) }); continue;
     }
@@ -407,6 +407,7 @@ async function ensurePermission(mode) {
   } catch { return false; }
 }
 let dirty = false;   // aanpassingen in de app die nog niet in het bestand staan
+let warnedMod = 0;
 function setDirty(v) { dirty = v; $('#btnEdit').classList.toggle('dirty', v); }
 
 async function saveToFile(text) {
@@ -451,7 +452,10 @@ async function reloadFile(silent) {
     const f = await fileHandle.getFile();
     if (silent && f.lastModified === fileMod) return;
     if (dirty) {   // niet zomaar je aanpassingen uit de app weggooien
-      if (silent) { toast('Let op: het bestand is buiten de app gewijzigd, en jij hebt nog niet-opgeslagen aanpassingen.', 5000); fileMod = f.lastModified; return; }
+      if (silent) {   // één keer waarschuwen; fileMod blijft staan zodat Opslaan straks om bevestiging vraagt
+        if (warnedMod !== f.lastModified) toast('Let op: het bestand is buiten de app gewijzigd, en jij hebt nog niet-opgeslagen aanpassingen.', 5000);
+        warnedMod = f.lastModified; return;
+      }
       if (!confirm('Je aanpassingen in de app zijn nog niet opgeslagen. Toch opnieuw inlezen?')) return;
     }
     loadText(await f.text(), f.name, f.lastModified, true);

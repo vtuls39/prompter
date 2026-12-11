@@ -25,7 +25,7 @@ Eén web-app die werkt op Windows, Linux, Mac en Android — geen installatie, g
 ```markdown
 # Intro                      ← hoofdstuk (niet voorgelezen, wordt YouTube-hoofdstuk)
 *Hook*                       ← ook een hoofdstuk: een regel die helemaal cursief
-**1. Het ritme kalmeert**    ←   of helemaal vet is
+**1. Eerste punt**    ←   of helemaal vet is
 
 > Kijk in de lens!           ← regie-notitie (klein, oranje, niet gevolgd)
 (pauze)                      ← ook een regie-notitie: een regel tussen haakjes
@@ -86,3 +86,9 @@ en open `http://localhost:8765`.
 - **Op Android** kan de browser je originele bestand niet overschrijven. Je aanpassingen werken wel direct in de app; bewaar ze met **⬇ Download .md** of **Delen… → Dropbox**.
 - Opnames staan **alleen in het geheugen** tot je ze downloadt. De app waarschuwt als je wilt sluiten met niet-opgeslagen takes.
 - Ondertitel-tijden zijn een goede benadering (de spraakherkenning heeft ~0,5 s vertraging). YouTube kan ze ook zelf strak zetten via *Ondertitels → Transcript uploaden → automatisch synchroniseren*.
+
+## Tests
+
+Open `tests/` (lokaal: `http://localhost:8765/tests/`) en klik **▶ Tests starten**. De app wordt in een verborgen venster
+nagelopen: script inlezen, stem volgen, ondertitels uitlijnen, opnemen, bewerken en opslaan. Je eigen script en instellingen
+worden na afloop teruggezet.
