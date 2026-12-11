@@ -1,0 +1,81 @@
+# 🎬 Prompter
+
+Gratis teleprompter die **met je stem meeloopt** en tegelijk je **audio opneemt**.
+Eén web-app die werkt op Windows, Linux, Mac en Android — geen installatie, geen account, geen abonnement.
+
+## Wat hij doet
+
+- **Script uit een `.md`-bestand** (openen, slepen, of plakken/bewerken in de app)
+- **Volgt je stem**: de regel die je nu moet lezen is gemarkeerd; zodra je hem hebt uitgesproken, springt de markering naar de volgende. Uitgesproken woorden kleuren mee.
+  - verspreking, "ehm" of een woordje anders? Geen probleem
+  - zin overgeslagen? Hij zoekt je terug
+  - zin opnieuw begonnen (retake)? Hij springt mee terug
+- **Audio-opname** met niveaumeter, pauze/hervat, en per take downloaden als **WAV** (werkt in elke editor: DaVinci Resolve, Premiere, CapCut, Audacity…) of het originele bestand
+- **Ondertitels (.srt)** per take, gebaseerd op wanneer je elke zin uitsprak — upload ze naar YouTube
+- **YouTube-hoofdstukken**: je `# koppen` worden tijdstempels (`0:00 Intro`, `1:23 …`) voor je videobeschrijving
+- Ook modi **Vast tempo** (woorden/minuut) en **Handmatig** (pijltjes, clicker, klikken)
+- **Spiegelen** voor teleprompter-glas, lettergrootte, breedte, leespositie, markeerkleur
+- **Aftellen** voor de start, scherm blijft aan (wake lock), volledig scherm
+- Werkt met een **presentatie-clicker** of Bluetooth-afstandsbediening (PageUp/PageDown)
+- Bestand aangepast in je eigen editor? Bij terugkeren wordt het automatisch herladen (Chrome/Edge op desktop)
+
+## Script-opmaak
+
+```markdown
+# Intro                      ← hoofdstuk (niet voorgelezen, wordt YouTube-hoofdstuk)
+
+> Kijk in de lens!           ← regie-notitie (klein, oranje, niet gevolgd)
+
+Gewone tekst. Elke zin wordt een regel.
+**Vetgedrukt** = nadruk.
+
+---                          ← pauze / scheiding
+<!-- dit zie je niet -->
+```
+
+In de instellingen kun je kiezen tussen *één zin per regel* of *de regels zoals ze in je bestand staan*.
+
+## Sneltoetsen
+
+| Toets | Actie |
+|---|---|
+| Spatie | start / pauze |
+| ↓ / PageDown | volgende regel |
+| ↑ / PageUp | vorige regel |
+| Esc | stop (opname wordt bewaard) |
+| Home / End | begin / einde |
+| M | spiegelen |
+| + / − | lettergrootte |
+| [ / ] | tempo (modus vast tempo) |
+| F | volledig scherm |
+
+Klik op een woord (als de prompter stilstaat) om vanaf daar te beginnen.
+
+## Gebruiken
+
+### Op je computer, direct
+Dubbelklik `index.html` en open in **Chrome** of **Edge**. Werkt, maar de browser vraagt dan vaak opnieuw om microfoontoegang.
+
+### Beste manier: gratis online zetten (ook voor Android)
+Zet de map op **GitHub Pages** (gratis):
+1. Maak een gratis GitHub-account en een nieuwe (publieke) repository, bv. `prompter`
+2. Upload alle bestanden uit deze map (*Add file → Upload files*)
+3. *Settings → Pages → Branch: main → Save*
+4. Na een minuut staat hij op `https://<jouwnaam>.github.io/prompter/`
+
+Open die link in Chrome (Android/desktop) of Edge en kies **Installeren / Toevoegen aan startscherm**.
+Dan heb je een echte app met eigen icoon, die ook offline opent. Je scripts en opnames blijven op je eigen apparaat.
+
+### Lokaal testen met Python
+```
+python -m http.server 8765
+```
+en open `http://localhost:8765`.
+
+## Goed om te weten
+
+- **Stemvolgen werkt in Chrome, Edge en Safari** (niet in Firefox en Brave). Kies daar *Vast tempo* of *Handmatig*.
+- In Chrome/Edge gaat de spraakherkenning via de servers van Google/Microsoft: je hebt **internet nodig** en je stem wordt daarvoor verstuurd. De **opname zelf blijft lokaal**.
+- **Android**: Chrome's spraakherkenning stopt soms even en start dan vanzelf opnieuw (je hoort soms een piepje). Als opnemen + stemvolgen tegelijk op jouw telefoon niet goed gaat, gebruik dan de telefoon als prompter en neem op met een losse recorder of je camera.
+- Opnames staan **alleen in het geheugen** tot je ze downloadt. De app waarschuwt als je wilt sluiten met niet-opgeslagen takes.
+- Ondertitel-tijden zijn een goede benadering (de spraakherkenning heeft ~0,5 s vertraging). YouTube kan ze ook zelf strak zetten via *Ondertitels → Transcript uploaden → automatisch synchroniseren*.

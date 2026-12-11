@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Prompter</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header id="toolbar">
+  <button id="btnOpen" title="Script openen (.md)">📂<span class="lbl"> Open</span></button>
+  <button id="btnEdit" title="Script bewerken / plakken">✏️<span class="lbl"> Bewerk</span></button>
+  <button id="btnReload" title="Bestand opnieuw inlezen" hidden>↻</button>
+  <span class="sep"></span>
+  <button id="btnPrev" title="Vorige regel (↑ / PageUp)">⏮</button>
+  <button id="btnPlay" class="primary" title="Start / pauze (spatie)">▶ Start</button>
+  <button id="btnStop" title="Stop en bewaar opname (Esc)" disabled>■ Stop</button>
+  <button id="btnNext" title="Volgende regel (↓ / PageDown)">⏭</button>
+  <span class="sep"></span>
+  <select id="selMode" title="Hoe de tekst meeloopt">
+    <option value="speech">🎙 Volgt stem</option>
+    <option value="auto">⏱ Vast tempo</option>
+    <option value="manual">✋ Handmatig</option>
+  </select>
+  <button id="btnRec" class="toggle" title="Audio opnemen aan/uit">● Opname</button>
+  <button id="btnSmaller" title="Kleinere tekst (−)">A−</button>
+  <button id="btnBigger" title="Grotere tekst (+)">A+</button>
+  <button id="btnMirror" class="toggle" title="Spiegelen voor teleprompter-glas (M)">⇋</button>
+  <span class="grow"></span>
+  <span id="status">
+    <span id="recDot" title="Opname loopt"></span>
+    <span id="timer"></span>
+    <canvas id="meter" width="70" height="10" title="Microfoonniveau"></canvas>
+    <span id="info"></span>
+  </span>
+  <button id="btnTakes" title="Opnames (takes)">🎧 <span id="takeCount">0</span></button>
+  <button id="btnSettings" title="Instellingen">⚙</button>
+  <button id="btnFull" title="Volledig scherm (F)">⛶</button>
+</header>
+
+<main id="stage"><div id="inner"></div></main>
+<div id="marker"></div>
+<div id="progress"><div></div></div>
+<div id="heard"></div>
+
+<section id="welcome" hidden>
+  <div class="card">
+    <h1>🎬 Prompter</h1>
+    <p>Een teleprompter die met je stem meeloopt en meteen je audio opneemt.</p>
+    <div class="row">
+      <button id="wOpen" class="primary">📂 Open een .md-bestand</button>
+      <button id="wSample">Voorbeeld laden</button>
+      <button id="wPaste">✏️ Tekst plakken</button>
+    </div>
+    <p class="muted">Of sleep een <code>.md</code>-bestand op dit venster.</p>
+    <p class="muted small" id="support"></p>
+  </div>
+</section>
+
+<div id="countdown" hidden></div>
+<div id="toast"></div>
+<div id="drop" hidden><div>Laat je .md-bestand hier los</div></div>
+<input type="file" id="file" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden>
+
+<dialog id="dlgSettings">
+  <form method="dialog">
+    <h2>Instellingen</h2>
+    <div class="grid">
+      <label>Taal van je stem
+        <select name="lang">
+          <option value="nl-NL">Nederlands (NL)</option>
+          <option value="nl-BE">Nederlands (BE)</option>
+          <option value="en-US">English (US)</option>
+          <option value="en-GB">English (UK)</option>
+          <option value="de-DE">Deutsch</option>
+          <option value="fr-FR">Français</option>
+        </select>
+      </label>
+      <label>Regels maken
+        <select name="split">
+          <option value="sentence">Eén zin per regel</option>
+          <option value="line">Zoals de regels in het bestand</option>
+        </select>
+      </label>
+      <label>Lettergrootte <output data-for="fontSize"></output>
+        <input type="range" name="fontSize" min="20" max="140" step="2">
+      </label>
+      <label>Tekstbreedte <output data-for="width"></output>
+        <input type="range" name="width" min="40" max="100" step="2">
+      </label>
+      <label>Leespositie (vanaf boven) <output data-for="readPos"></output>
+        <input type="range" name="readPos" min="10" max="60" step="1">
+      </label>
+      <label>Tempo bij "vast tempo" (woorden/min) <output data-for="wpm"></output>
+        <input type="range" name="wpm" min="60" max="240" step="5">
+      </label>
+      <label>Aftellen voor start (sec) <output data-for="countdown"></output>
+        <input type="range" name="countdown" min="0" max="10" step="1">
+      </label>
+      <label>Markeerkleur
+        <input type="color" name="highlight">
+      </label>
+      <label>Microfoon
+        <select name="micId"><option value="">Standaard</option></select>
+      </label>
+      <label class="check"><input type="checkbox" name="record"> Audio opnemen bij start</label>
+      <label class="check"><input type="checkbox" name="mirror"> Spiegelen (teleprompter-glas)</label>
+      <label class="check"><input type="checkbox" name="noiseSuppression"> Ruisonderdrukking van de browser</label>
+      <label class="check"><input type="checkbox" name="showHeard"> Toon wat de spraakherkenning hoort</label>
+    </div>
+    <h3>Sneltoetsen</h3>
+    <p class="small muted">
+      <kbd>Spatie</kbd> start/pauze · <kbd>↓</kbd>/<kbd>PageDown</kbd> volgende regel · <kbd>↑</kbd>/<kbd>PageUp</kbd> vorige regel ·
+      <kbd>Esc</kbd> stop · <kbd>Home</kbd> naar begin · <kbd>M</kbd> spiegelen · <kbd>+</kbd>/<kbd>−</kbd> lettergrootte ·
+      <kbd>[</kbd>/<kbd>]</kbd> tempo · <kbd>F</kbd> volledig scherm. Een presentatie-clicker (PageUp/PageDown) werkt ook.
+    </p>
+    <div class="row end"><button value="close" class="primary">Klaar</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgTakes">
+  <form method="dialog">
+    <h2>Opnames</h2>
+    <p class="small muted">Opnames staan alleen in het geheugen tot je ze downloadt. WAV werkt in elke video-editor.</p>
+    <div id="takeList"></div>
+    <div class="row end"><button value="close" class="primary">Sluiten</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgEdit" class="wide">
+  <form method="dialog">
+    <h2>Script bewerken</h2>
+    <p class="small muted"><code># Kop</code> = hoofdstuk (wordt niet voorgelezen) · <code>&gt; notitie</code> = regie-aanwijzing ·
+      <code>**nadruk**</code> · <code>---</code> = pauze/scheiding · <code>&lt;!-- verborgen --&gt;</code></p>
+    <textarea id="editText" spellcheck="true"></textarea>
+    <div class="row end">
+      <button type="button" id="editDownload">⬇ Download .md</button>
+      <button type="button" id="editSave" hidden>💾 Opslaan in bestand</button>
+      <button value="cancel">Annuleren</button>
+      <button type="button" id="editApply" class="primary">Toepassen</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>
