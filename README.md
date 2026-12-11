@@ -23,8 +23,11 @@ Eén web-app die werkt op Windows, Linux, Mac en Android — geen installatie, g
 
 ```markdown
 # Intro                      ← hoofdstuk (niet voorgelezen, wordt YouTube-hoofdstuk)
+*Hook*                       ← ook een hoofdstuk: een regel die helemaal cursief
+**1. Het ritme kalmeert**    ←   of helemaal vet is
 
 > Kijk in de lens!           ← regie-notitie (klein, oranje, niet gevolgd)
+(pauze)                      ← ook een regie-notitie: een regel tussen haakjes
 
 Gewone tekst. Elke zin wordt een regel.
 **Vetgedrukt** = nadruk.
@@ -33,7 +36,7 @@ Gewone tekst. Elke zin wordt een regel.
 <!-- dit zie je niet -->
 ```
 
-In de instellingen kun je kiezen tussen *één zin per regel* of *de regels zoals ze in je bestand staan*.
+In de instellingen kun je kiezen tussen *één zin per regel* of *de regels zoals ze in je bestand staan*. Schrijf je één gedachte per regel, kies dan het laatste.
 
 ## Sneltoetsen
 

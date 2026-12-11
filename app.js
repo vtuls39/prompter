@@ -66,7 +66,7 @@ function parseMarkdown(md) {
   let para = null, inCode = false;
   const flush = () => { if (para) { out.push(para); para = null; } };
   for (const raw of md.split('\n')) {
-    const line = raw.replace(/\s+$/, '');
+    const line = raw.replace(/\s+$/, '').replace(/\s*\\$/, '');   // markdown-regeleinde "\" weg
     let m;
     if (/^\s*(```|~~~)/.test(line)) { flush(); inCode = !inCode; continue; }
     if (inCode) continue;
@@ -75,6 +75,14 @@ function parseMarkdown(md) {
       flush(); out.push({ type: 'heading', level: m[1].length, text: stripInline(m[2]) }); continue;
     }
     if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) { flush(); out.push({ type: 'break' }); continue; }
+    // een regel die helemaal *cursief* of **vet** is = een kopje (bv. *Hook* of **1. Het ritme kalmeert**)
+    if ((m = line.match(/^\s*(\*\*|__|\*|_)([^*_]+?)\1\s*:?\s*$/))) {
+      flush(); out.push({ type: 'heading', level: 2, text: stripInline(m[2]) }); continue;
+    }
+    // een regel helemaal tussen haakjes = regie-aanwijzing, bv. (pauze) of [b-roll]
+    if ((m = line.match(/^\s*[([]([^()[\]]+)[)\]]\s*$/))) {
+      flush(); out.push({ type: 'note', text: m[1].trim(), closed: true }); continue;
+    }
     if ((m = line.match(/^\s*>\s?(.*)$/))) {
       flush();
       const prev = out[out.length - 1];
@@ -138,7 +146,7 @@ function similar(a, b) {
 /* Loopt de gesproken woorden af en schuift de positie vooruit in het script.
    Kleine verspreking of overgeslagen woorden worden opgevangen (lookahead).
    Sla je een stuk over of begin je een zin opnieuw, dan zoekt resync de plek op. */
-function follow(from, spoken) {
+function follow(from, spoken, allowBack = true) {
   let p = from, lastHit = -1;
   for (let i = 0; i < spoken.length; i++) {
     const w = spoken[i];
@@ -151,7 +159,7 @@ function follow(from, spoken) {
     }
   }
   if (spoken.length - 1 - lastHit >= 3) {
-    const r = resync(p, spoken.slice(-4));
+    const r = resync(p, spoken.slice(-5), allowBack);
     if (r !== null) p = r;
   }
   return p;
@@ -159,14 +167,14 @@ function follow(from, spoken) {
 function seqMatch(arr, s) {
   return arr.every((w, j) => s + j < words.length && s + j >= 0 && similar(w, words[s + j].norm));
 }
-function resync(from, tail) {
+function resync(from, tail, allowBack) {
   const t3 = tail.slice(-3);
   if (t3.length === 3 && t3.join('').length >= 9) {          // vooruit: 3 woorden op rij
     const end = Math.min(words.length - 3, from + 200);
     for (let s = from + 1; s <= end; s++) if (seqMatch(t3, s)) return s + 2;
   }
-  if (tail.length >= 4 && tail.join('').length >= 12) {        // terug (zin opnieuw): 4 woorden op rij
-    for (let s = from - 3; s >= Math.max(0, from - 80); s--) if (seqMatch(tail, s)) return s + 3;
+  if (allowBack && tail.length >= 5 && tail.join('').length >= 15) { // terug (zin opnieuw): 5 woorden op rij
+    for (let s = from - 4; s >= Math.max(0, from - 80); s--) if (seqMatch(tail, s)) return s + 4;
   }
   return null;
 }
@@ -209,6 +217,7 @@ function stopSpeech() {
 }
 function onSpeech(e) {
   let interim = '';
+  const before = committed;
   for (let i = e.resultIndex; i < e.results.length; i++) {
     const r = e.results[i];
     let txt = r[0].transcript;
@@ -220,7 +229,10 @@ function onSpeech(e) {
     } else interim += ' ' + txt;
   }
   if (lastFinal && interim.trim().startsWith(lastFinal)) interim = interim.trim().slice(lastFinal.length);
-  const p = interim.trim() ? follow(committed, tokens(interim)) : committed;
+  let p = interim.trim() ? follow(committed, tokens(interim), false) : committed;
+  // Voorlopige herkenning wordt vaak nog bijgesteld. Daardoor sprong de markering soms heen en weer.
+  // Terug mag nu alleen als een definitief resultaat duidelijk een zin herhaalt.
+  if (committed >= before) p = Math.max(p, pos);
   setPos(p);
   if (S.showHeard) {
     const h = $('#heard');
@@ -566,9 +578,31 @@ function runEnd(vad, t) {
   return f / 100;
 }
 
+// Stopt de ondertitel bij een stilte van ≥ 1 s, zodra er genoeg gesproken is voor het aantal woorden.
+function naturalEnd(vad, start, limit, text) {
+  const need = text.split(/\s+/).length / 3 * 0.5;   // ~3 woorden/s, minstens de helft gehoord
+  let voiced = 0, silence = 0, lastV = null;
+  for (let f = fr(start); f < Math.min(vad.n, fr(limit)); f++) {
+    if (vad.v[f]) { voiced++; silence = 0; lastV = (f + 1) / 100; }
+    else if (++silence >= 100 && voiced / 100 >= need && lastV != null) return lastV;
+  }
+  return null;
+}
+
 async function alignTake(take) {
   if (take.aligned) return take.aligned;
-  const ev = take.log;
+  // heen-en-weer (A → B → A binnen 4 s) is geen echte herhaling: B weghalen, A samenvoegen
+  const ev = [];
+  for (const e0 of take.log) {
+    const e = { ...e0 }, last = ev[ev.length - 1], prev2 = ev[ev.length - 2];
+    const merge = (a, b) => {
+      a.tFirst = a.tFirst ?? b.tFirst;
+      if (b.tLast != null) a.tLast = Math.max(a.tLast ?? 0, b.tLast);
+    };
+    if (last && last.li === e.li) { merge(last, e); continue; }
+    if (prev2 && prev2.li === e.li && e.t - last.t < 4) { ev.pop(); merge(prev2, e); continue; }
+    ev.push(e);
+  }
   const segs = ev.map((e, i) => ({
     text: e.text, section: e.section, t0: e.t, tf: e.tFirst, tl: e.tLast,
     next: i + 1 < ev.length ? ev[i + 1].t : take.duration,
@@ -597,7 +631,9 @@ async function alignTake(take) {
       const st = firstVoiced(vad, prevEnd + 0.25, s.next);
       if (st == null) { s.skip = true; continue; }
       s.start = st;
-      s.end = Math.min((lastVoiced(vad, s.next, st) ?? st + 0.6) + 0.15, take.duration);
+      let en = lastVoiced(vad, s.next, st) ?? st + 0.6;
+      en = naturalEnd(vad, st, en, s.text) ?? en;
+      s.end = Math.min(en + 0.15, take.duration);
       prevEnd = s.end;
       continue;
     }
@@ -611,6 +647,7 @@ async function alignTake(take) {
       // niet doorlopen in de volgende zin, waarvan het eerste woord al herkend was
       const cap = nxt?.tf != null ? nxt.tf - L - 0.4 : Infinity;
       if (end > cap && cap > start + 0.3) end = lastVoiced(vad, cap, start) ?? cap;
+      end = naturalEnd(vad, start, end, s.text) ?? end;
     } else { start = Math.max(prevEnd, s.t0 - L); end = Math.max(start + 0.6, s.next - L); }
     s.start = start;
     s.end = Math.min(end + 0.15, take.duration);   // klein staartje zodat het niet abrupt verdwijnt
