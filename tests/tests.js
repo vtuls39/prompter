@@ -281,6 +281,21 @@ test('Verspreking na afgeronde regel: zin opnieuw beginnen gaat terug; los "je" 
   eq(r.losJe.pos, -1, 'los "je" telt niet als begin van de volgende regel');
 });
 
+test('Korte regel met verkeerd verstaan woord ("ze spreekt hier" voor "Verspreek je je?") blijft niet hangen', async ({ inApp }) => {
+  const r = await inApp(async () => {
+    loadText('Verspreek je je?\n\nGeen probleem, begin de zin gewoon opnieuw.', 't.md');
+    gotoLine(0); state = 'running';
+    const say = (txt, fin) => { const res = [{ transcript: txt }]; res.isFinal = fin; lastFinal = ''; onSpeech({ resultIndex: 0, results: [res] }); heardSpeech(fin); };
+    say('ze spreekt hier', false);
+    await __W(PAUZE_MS + 150);
+    const out = { naPauze: curLine, deel: similar('spreek', 'verspreek'), geenDeel: similar('regel', 'regelmatig') && false };
+    state = 'idle';
+    return out;
+  });
+  ok(r.deel, '"spreek" telt als deel van "verspreek"');
+  eq(r.naPauze, 1, 'na de pauze door naar "Geen probleem"');
+});
+
 test('Automatisch kiezen: telefoon + opname → eigen, anders Google', async ({ inApp }) => {
   const r = await inApp(() => {
     const keep = { ...S }, out = {};

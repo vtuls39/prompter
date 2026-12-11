@@ -6,7 +6,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
 /* ================= instellingen ================= */
-const VERSIE = '2026-12-11.6';   // ophogen bij elke publicatie: staat in Instellingen en in de diagnose
+const VERSIE = '2026-12-11.7';   // ophogen bij elke publicatie: staat in Instellingen en in de diagnose
 const KEY_SET = 'prompter.settings', KEY_SCRIPT = 'prompter.script';
 const DEFAULTS = {
   fontSize: innerWidth < 600 ? 32 : 48, width: innerWidth < 600 ? 100 : 80, readPos: 30, highlight: '#ffd400', mirror: false,
@@ -139,10 +139,20 @@ function lev(a, b, max) {
   }
   return prev[b.length];
 }
+function commonRun(a, b) {   // langste gemeenschappelijke reeks letters ("spreekt" ~ "verspreek" → 6)
+  let best = 0;
+  for (let i = 0; i < a.length; i++) for (let j = 0; j < b.length; j++) {
+    let k = 0; while (a[i + k] && a[i + k] === b[j + k]) k++;
+    if (k > best) best = k;
+  }
+  return best;
+}
 function similar(a, b) {
   if (a === b) return true;
   const m = Math.max(a.length, b.length);
   if (Math.min(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a))) return true;
+  // deel van een samengesteld woord: "spreek" in "verspreek", "bestand" in "markdownbestand"
+  if (Math.min(a.length, b.length) >= 6 && commonRun(a, b) >= Math.max(6, Math.ceil(Math.min(a.length, b.length) * 2 / 3))) return true;
   if (m >= 5) return lev(a, b, 2) <= (m >= 8 ? 2 : 1);
   return false;
 }
@@ -187,7 +197,8 @@ function finishLineOnPause(onFinal) {
   let end = pos;
   while (end + 1 < words.length && words[end + 1].line === li) end++;
   const left = end - pos, said = pos - lines[li].wordStart + 1;
-  if (left > 2 || said < left) return;                   // nog te veel over: gewoon wachten
+  const total = said + left;
+  if (left > 2 || said < 1 || (said < left && total > 3)) return;   // nog te veel over: gewoon wachten
   logDiag('regel afgerond', `${left} woord(en) niet herkend`);
   // al gehoorde woorden van deze uiting tellen niet mee als 'opnieuw beginnen' (herkenning herhaalt ze)
   afgerond = { li, t: performance.now(), skip: onFinal === true ? 0 : heardCount };
