@@ -147,3 +147,6 @@ input[type=color] { width: 100%; height: 34px; background: none; border: 1px sol
 .take audio { width: 100%; height: 40px; }
 .take .row { justify-content: flex-start; margin: .5rem 0 0; }
 .take button { font-size: 13px; }
+#btnEdit.dirty { border-color: var(--hl); }
+#btnEdit.dirty::after { content: ' •'; color: var(--hl); }
+#editTarget { margin: .5rem 0 0; min-height: 1em; }

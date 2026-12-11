@@ -57,15 +57,18 @@ function stripInline(t, keepBold) {
     .trim();
 }
 
+const keepLines = m => m.replace(/[^\n]/g, '');
 function parseMarkdown(md) {
   md = md.replace(/\r\n?/g, '\n')
     .replace(/^﻿/, '')
-    .replace(/^---\n[\s\S]*?\n---\n/, '')            // front matter
-    .replace(/<!--[\s\S]*?-->/g, '');                // verborgen commentaar
+    .replace(/^---\n[\s\S]*?\n---\n/, keepLines)     // front matter
+    .replace(/<!--[\s\S]*?-->/g, keepLines);         // verborgen commentaar (regelnummers blijven kloppen)
   const out = [];
   let para = null, inCode = false;
   const flush = () => { if (para) { out.push(para); para = null; } };
-  for (const raw of md.split('\n')) {
+  const srcLines = md.split('\n');
+  for (let ln = 0; ln < srcLines.length; ln++) {
+    const raw = srcLines[ln];
     const line = raw.replace(/\s+$/, '').replace(/\s*\\$/, '');   // markdown-regeleinde "\" weg
     let m;
     if (/^\s*(```|~~~)/.test(line)) { flush(); inCode = !inCode; continue; }
@@ -92,10 +95,11 @@ function parseMarkdown(md) {
       continue;
     }
     if ((m = line.match(/^\s*(?:[-*+]|\d+[.)])\s+(.*)$/))) {
-      flush(); out.push({ type: 'para', lines: [m[1]] }); continue;
+      flush(); out.push({ type: 'para', lines: [m[1]], src: [ln] }); continue;
     }
-    if (!para) para = { type: 'para', lines: [] };
+    if (!para) para = { type: 'para', lines: [], src: [] };
     para.lines.push(line.trim());
+    para.src.push(ln);
   }
   flush();
   return out;
@@ -263,11 +267,11 @@ function render(keepLine) {
   inner.innerHTML = '';
   words = []; lines = []; sections = [];
   let section = -1;
-  const lineEl = (text, parent) => {
+  const lineEl = (text, parent, src) => {
     const el = document.createElement('div');
     el.className = 'line';
     const li = lines.length;
-    const line = { el, wordStart: words.length, section, text: '' };
+    const line = { el, wordStart: words.length, section, text: '', src };
     let emph = false;
     const plain = [];
     for (let tok of stripInline(text, true).split(/\s+/).filter(Boolean)) {
@@ -313,7 +317,8 @@ function render(keepLine) {
       const p = document.createElement('div');
       p.className = 'para';
       const src = S.split === 'sentence' ? splitSentences(b.lines.join(' ')) : b.lines;
-      src.forEach(t => lineEl(t, p));
+      if (S.split === 'sentence') src.forEach(t => lineEl(t, p, b.src));
+      else src.forEach((t, j) => lineEl(t, p, [b.src[j]]));
       inner.append(p);
     }
   }
@@ -374,7 +379,48 @@ function updateInfo() {
   $('#info').textContent = n ? `${n} woorden · ≈ ${fmtTime(n / S.wpm * 60)}` : '';
 }
 
-/* ================= script laden ================= */
+/* ================= script laden & opslaan ================= */
+// Het geopende bestand onthouden, zodat "Opslaan" ook na herstarten van de app nog terugschrijft
+function idb(mode, fn) {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('prompter', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onerror = () => rej(r.error);
+    r.onsuccess = () => {
+      const tx = r.result.transaction('kv', mode), q = fn(tx.objectStore('kv'));
+      tx.oncomplete = () => res(q?.result);
+      tx.onerror = () => rej(tx.error);
+    };
+  });
+}
+function setHandle(h) {
+  fileHandle = h || null;
+  idb('readwrite', st => fileHandle ? st.put(fileHandle, 'file') : st.delete('file')).catch(() => {});
+  $('#btnReload').hidden = !fileHandle;
+}
+async function ensurePermission(mode) {
+  if (!fileHandle) return false;
+  const o = { mode };
+  try {
+    if ((await fileHandle.queryPermission?.(o)) === 'granted') return true;
+    return (await fileHandle.requestPermission?.(o)) === 'granted';
+  } catch { return false; }
+}
+let dirty = false;   // aanpassingen in de app die nog niet in het bestand staan
+function setDirty(v) { dirty = v; $('#btnEdit').classList.toggle('dirty', v); }
+
+async function saveToFile(text) {
+  if (!(await ensurePermission('readwrite'))) { toast('Geen toestemming om het bestand te overschrijven.'); return false; }
+  const cur = await fileHandle.getFile();
+  if (fileMod && cur.lastModified !== fileMod &&
+      !confirm(`"${cur.name}" is buiten de app aangepast sinds je het opende.\nToch overschrijven met de versie uit de app?`)) return false;
+  const w = await fileHandle.createWritable();
+  await w.write(text); await w.close();
+  fileMod = (await fileHandle.getFile()).lastModified;
+  setDirty(false);
+  return true;
+}
+
 function loadText(text, name, mod, keepPosition) {
   const keep = keepPosition ? curLine : 0;
   scriptText = text; scriptName = name || 'script.md'; fileMod = mod || 0;
@@ -384,6 +430,7 @@ function loadText(text, name, mod, keepPosition) {
   try { localStorage.setItem(KEY_SCRIPT, JSON.stringify({ name: scriptName, text })); } catch {}
   $('#btnReload').hidden = !fileHandle;
   $('#welcome').hidden = true;
+  setDirty(false);
 }
 async function openFile() {
   if (window.showOpenFilePicker) {
@@ -391,7 +438,7 @@ async function openFile() {
       const [h] = await showOpenFilePicker({
         types: [{ description: 'Markdown', accept: { 'text/markdown': ['.md', '.markdown', '.txt'] } }],
       });
-      fileHandle = h;
+      setHandle(h);
       const f = await h.getFile();
       loadText(await f.text(), f.name, f.lastModified);
     } catch (e) { if (e.name !== 'AbortError') toast(e.message); }
@@ -399,15 +446,20 @@ async function openFile() {
 }
 async function reloadFile(silent) {
   if (!fileHandle || state === 'running') return;
+  if (!silent && !(await ensurePermission('read'))) return;
   try {
     const f = await fileHandle.getFile();
     if (silent && f.lastModified === fileMod) return;
+    if (dirty) {   // niet zomaar je aanpassingen uit de app weggooien
+      if (silent) { toast('Let op: het bestand is buiten de app gewijzigd, en jij hebt nog niet-opgeslagen aanpassingen.', 5000); fileMod = f.lastModified; return; }
+      if (!confirm('Je aanpassingen in de app zijn nog niet opgeslagen. Toch opnieuw inlezen?')) return;
+    }
     loadText(await f.text(), f.name, f.lastModified, true);
     toast('Script opnieuw ingelezen');
   } catch (e) { if (!silent) toast('Kon bestand niet lezen: ' + e.message); }
 }
 async function loadFileObject(f) {
-  fileHandle = null;
+  setHandle(null);
   loadText(await f.text(), f.name, f.lastModified);
 }
 
@@ -900,7 +952,7 @@ $('#btnOpen').onclick = openFile;
 $('#wOpen').onclick = openFile;
 $('#btnReload').onclick = () => reloadFile(false);
 $('#file').onchange = e => { const f = e.target.files[0]; if (f) loadFileObject(f); e.target.value = ''; };
-$('#wSample').onclick = () => { fileHandle = null; loadText(SAMPLE, 'voorbeeld.md'); };
+$('#wSample').onclick = () => { setHandle(null); loadText(SAMPLE, 'voorbeeld.md'); };
 $('#btnPlay').onclick = startOrToggle;
 $('#btnStop').onclick = stop;
 $('#btnPrev').onclick = () => gotoLine(curLine - 1);
@@ -922,25 +974,79 @@ $('#btnSettings').onclick = openSettings;
 $('#btnTakes').onclick = () => { renderTakes(); $('#dlgTakes').showModal(); };
 
 // bewerken
-const openEditor = () => { $('#editText').value = scriptText || ''; $('#editSave').hidden = !fileHandle?.createWritable; $('#dlgEdit').showModal(); };
-$('#btnEdit').onclick = openEditor;
-$('#wPaste').onclick = openEditor;
+function openEditor(li) {
+  const ta = $('#editText');
+  ta.value = scriptText || '';
+  const canWrite = !!fileHandle?.createWritable;
+  $('#editSave').hidden = !canWrite;
+  $('#editApply').classList.toggle('primary', !canWrite);
+  $('#editShare').hidden = !navigator.canShare?.({ files: [new File([''], 'x.md', { type: 'text/markdown' })] });
+  $('#editTarget').textContent = canWrite
+    ? `💾 "Opslaan" schrijft terug naar: ${fileHandle.name}`
+    : scriptText && scriptName !== 'voorbeeld.md'
+      ? '⚠ Deze browser kan het originele bestand niet overschrijven (bv. op Android). "Toepassen" werkt alleen in de app; bewaar je versie met Download of Delen (→ Dropbox).'
+      : '';
+  $('#dlgEdit').showModal();
+  // een zin bewerken: die regels in het script selecteren
+  const l = lines[li];
+  if (l?.src?.length) {
+    const all = ta.value.split('\n');
+    const a = l.src[0], b = l.src[l.src.length - 1];
+    let from = 0; for (let i = 0; i < a; i++) from += all[i].length + 1;
+    let to = from; for (let i = a; i <= b; i++) to += all[i].length + 1;
+    ta.focus();
+    ta.setSelectionRange(from, Math.max(from, to - 1));
+    ta.scrollTop = Math.max(0, ta.scrollHeight * a / all.length - ta.clientHeight / 3);
+  }
+}
+function applyEdit() {
+  const text = $('#editText').value;
+  if (text === scriptText) return false;
+  const h = fileHandle, mod = fileMod;
+  loadText(text, scriptName || 'script.md', mod, true);
+  fileHandle = h; fileMod = mod;
+  $('#btnReload').hidden = !fileHandle;
+  setDirty(true);
+  return true;
+}
+$('#btnEdit').onclick = () => openEditor();
+$('#wPaste').onclick = () => openEditor();
 $('#editApply').onclick = () => {
-  const keepFile = fileHandle;
-  loadText($('#editText').value, scriptName || 'script.md', 0, true);
-  fileHandle = keepFile;
+  applyEdit();
   $('#dlgEdit').close();
+  if (dirty) toast(fileHandle ? 'Toegepast, nog niet opgeslagen in het bestand' : 'Toegepast in de app');
 };
-$('#editDownload').onclick = () => download(new Blob([$('#editText').value], { type: 'text/markdown' }), scriptName || 'script.md');
 $('#editSave').onclick = async () => {
+  applyEdit();
   try {
-    const w = await fileHandle.createWritable();
-    await w.write($('#editText').value); await w.close();
-    const f = await fileHandle.getFile();
-    loadText(await f.text(), f.name, f.lastModified, true);
-    $('#dlgEdit').close(); toast('Opgeslagen in ' + f.name);
-  } catch (e) { toast('Opslaan mislukt: ' + e.message); }
+    if (await saveToFile(scriptText)) { $('#dlgEdit').close(); toast('Opgeslagen in ' + fileHandle.name); }
+  } catch (e) { toast('Opslaan mislukt: ' + e.message, 5000); }
 };
+$('#editDownload').onclick = () => {
+  applyEdit();
+  download(new Blob([scriptText], { type: 'text/markdown' }), scriptName || 'script.md');
+  setDirty(false);
+};
+$('#editShare').onclick = async () => {
+  applyEdit();
+  try {
+    await navigator.share({ files: [new File([scriptText], scriptName || 'script.md', { type: 'text/markdown' })], title: scriptName });
+    setDirty(false);
+  } catch {}
+};
+$('#editText').addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); ($('#editSave').hidden ? $('#editApply') : $('#editSave')).click(); }
+});
+// dubbelklik of lang ingedrukt houden op een zin = die zin bewerken
+const editLineAt = e => {
+  if (state === 'running') return;
+  const l = e.target.closest('.line[data-line]');
+  if (!l) return;
+  e.preventDefault();
+  openEditor(+l.dataset.line);
+};
+$('#stage').addEventListener('dblclick', editLineAt);
+$('#stage').addEventListener('contextmenu', editLineAt);
 
 // klikken in de tekst: tijdens lopen = UI tonen, anders = naar dat woord springen
 $('#stage').addEventListener('click', e => {
@@ -969,6 +1075,8 @@ document.addEventListener('keydown', e => {
     if (state === 'running' && S.mode === 'auto') startAuto();
     toast(`Tempo: ${S.wpm} woorden/min`);
   } else if (k === 'f' || k === 'F') toggleFullscreen();
+  else if ((k === 'e' || k === 'E') && state !== 'running') { e.preventDefault(); openEditor(curLine); }
+  else if ((e.ctrlKey || e.metaKey) && k === 's') { e.preventDefault(); if (dirty && fileHandle) saveToFile(scriptText).then(ok => ok && toast('Opgeslagen in ' + fileHandle.name)); }
 });
 
 // slepen & neerzetten
@@ -980,7 +1088,7 @@ addEventListener('drop', async e => {
   e.preventDefault(); dragDepth = 0; $('#drop').hidden = true;
   const item = [...(e.dataTransfer.items || [])].find(i => i.kind === 'file');
   if (item?.getAsFileSystemHandle) {
-    try { const h = await item.getAsFileSystemHandle(); if (h?.kind === 'file') { fileHandle = h; const f = await h.getFile(); return loadText(await f.text(), f.name, f.lastModified); } } catch {}
+    try { const h = await item.getAsFileSystemHandle(); if (h?.kind === 'file') { setHandle(h); const f = await h.getFile(); return loadText(await f.text(), f.name, f.lastModified); } } catch {}
   }
   const f = e.dataTransfer.files[0];
   if (f) loadFileObject(f);
@@ -990,7 +1098,7 @@ addEventListener('drop', async e => {
 addEventListener('focus', () => reloadFile(true));
 addEventListener('resize', () => scrollToLine(curLine, true));
 addEventListener('beforeunload', e => {
-  if (takes.some(t => !t.saved) || recorder) { e.preventDefault(); e.returnValue = ''; }
+  if (takes.some(t => !t.saved) || recorder || dirty) { e.preventDefault(); e.returnValue = ''; }
 });
 
 /* ================= voorbeeldscript ================= */
@@ -1030,7 +1138,12 @@ updateButtons();
   $('#support').textContent = sup.join(' ') || 'Tip: Chrome of Edge geeft de beste stemherkenning.';
   try {
     const saved = JSON.parse(localStorage.getItem(KEY_SCRIPT) || 'null');
-    if (saved?.text) loadText(saved.text, saved.name);
+    if (saved?.text) {
+      loadText(saved.text, saved.name);
+      idb('readonly', st => st.get('file')).then(h => {
+        if (h && h.name === saved.name) { fileHandle = h; $('#btnReload').hidden = false; }
+      }).catch(() => {});
+    }
     else $('#welcome').hidden = false;
   } catch { $('#welcome').hidden = false; }
 })();

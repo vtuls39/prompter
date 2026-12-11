@@ -18,6 +18,7 @@ Eén web-app die werkt op Windows, Linux, Mac en Android — geen installatie, g
 - **Aftellen** voor de start, scherm blijft aan (wake lock), volledig scherm
 - Werkt met een **presentatie-clicker** of Bluetooth-afstandsbediening (PageUp/PageDown)
 - Bestand aangepast in je eigen editor? Bij terugkeren wordt het automatisch herladen (Chrome/Edge op desktop)
+- **Zin aanpassen tijdens het opnemen**: dubbelklik (of houd vast) op een zin, of druk op `E`. De editor opent met die zin geselecteerd. **💾 Opslaan** (of `Ctrl+S`) schrijft het terug naar je originele .md-bestand (Chrome/Edge op Windows, Mac en Linux). Een geel bolletje bij ✏️ betekent: nog niet opgeslagen.
 
 ## Script-opmaak
 
@@ -51,6 +52,8 @@ In de instellingen kun je kiezen tussen *één zin per regel* of *de regels zoal
 | + / − | lettergrootte |
 | [ / ] | tempo (modus vast tempo) |
 | F | volledig scherm |
+| E | huidige zin bewerken |
+| Ctrl+S | opslaan in je .md-bestand |
 
 Klik op een woord (als de prompter stilstaat) om vanaf daar te beginnen.
 
@@ -80,5 +83,6 @@ en open `http://localhost:8765`.
 - **Stemvolgen werkt in Chrome, Edge en Safari** (niet in Firefox en Brave). Kies daar *Vast tempo* of *Handmatig*.
 - In Chrome/Edge gaat de spraakherkenning via de servers van Google/Microsoft: je hebt **internet nodig** en je stem wordt daarvoor verstuurd. De **opname zelf blijft lokaal**.
 - **Android**: Chrome's spraakherkenning stopt soms even en start dan vanzelf opnieuw (je hoort soms een piepje). Als opnemen + stemvolgen tegelijk op jouw telefoon niet goed gaat, gebruik dan de telefoon als prompter en neem op met een losse recorder of je camera.
+- **Op Android** kan de browser je originele bestand niet overschrijven. Je aanpassingen werken wel direct in de app; bewaar ze met **⬇ Download .md** of **Delen… → Dropbox**.
 - Opnames staan **alleen in het geheugen** tot je ze downloadt. De app waarschuwt als je wilt sluiten met niet-opgeslagen takes.
 - Ondertitel-tijden zijn een goede benadering (de spraakherkenning heeft ~0,5 s vertraging). YouTube kan ze ook zelf strak zetten via *Ondertitels → Transcript uploaden → automatisch synchroniseren*.

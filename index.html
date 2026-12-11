@@ -137,13 +137,16 @@
   <form method="dialog">
     <h2>Script bewerken</h2>
     <p class="small muted"><code># Kop</code> = hoofdstuk (wordt niet voorgelezen) · <code>&gt; notitie</code> = regie-aanwijzing ·
-      <code>**nadruk**</code> · <code>---</code> = pauze/scheiding · <code>&lt;!-- verborgen --&gt;</code></p>
+      <code>**nadruk**</code> · <code>---</code> = pauze/scheiding · <code>&lt;!-- verborgen --&gt;</code> ·
+      <kbd>Ctrl</kbd>+<kbd>S</kbd> = opslaan · tip: dubbelklik (of houd vast) op een zin om alleen die te bewerken</p>
     <textarea id="editText" spellcheck="true"></textarea>
+    <p class="small muted" id="editTarget"></p>
     <div class="row end">
       <button type="button" id="editDownload">⬇ Download .md</button>
-      <button type="button" id="editSave" hidden>💾 Opslaan in bestand</button>
+      <button type="button" id="editShare" hidden>Delen…</button>
       <button value="cancel">Annuleren</button>
-      <button type="button" id="editApply" class="primary">Toepassen</button>
+      <button type="button" id="editApply">Toepassen</button>
+      <button type="button" id="editSave" class="primary" hidden>💾 Opslaan</button>
     </div>
   </form>
 </dialog>
