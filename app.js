@@ -6,12 +6,12 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
 /* ================= instellingen ================= */
-const VERSIE = '2026-12-11.3';   // ophogen bij elke publicatie: staat in Instellingen en in de diagnose
+const VERSIE = '2026-12-11.4';   // ophogen bij elke publicatie: staat in Instellingen en in de diagnose
 const KEY_SET = 'prompter.settings', KEY_SCRIPT = 'prompter.script';
 const DEFAULTS = {
   fontSize: innerWidth < 600 ? 32 : 48, width: innerWidth < 600 ? 100 : 80, readPos: 30, highlight: '#ffd400', mirror: false,
   lang: 'nl-NL', mode: 'speech', wpm: 140, countdown: 3, split: 'sentence',
-  record: true, micId: '', noiseSuppression: false, showHeard: true,
+  record: true, micId: '', noiseSuppression: false, showHeard: true, engine: 'auto',
 };
 let S = (() => {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY_SET) || '{}') }; }
@@ -185,13 +185,13 @@ function resync(from, tail, allowBack) {
 }
 
 let recog = null, recogWanted = false, lastFinal = '', heardTimer = 0;
-let recogLive = false, recogLastStart = 0, recogFails = 0, watchdog = 0;
+let recogLive = false, recogLastStart = 0, recogFails = 0, watchdog = 0, recogHeardAt = 0, deafWarned = false;
 let SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
 /* Diagnoselog: wat de spraakherkenning deed (komt mee met elke take, te downloaden als .txt) */
 let diag = [];
 function logDiag(type, detail = '') {
-  diag.push({ t: recorder ? recTime() : performance.now() / 1000, type, detail: String(detail).slice(0, 120) });
+  diag.push({ t: recorder ? recTime() : 0, type, detail: String(detail).slice(0, 120) });
   if (diag.length > 2000) diag.shift();
 }
 function setMicState(st, msg) {
@@ -214,7 +214,7 @@ function spawnRecog() {
   r.interimResults = true;
   r.maxAlternatives = 1;
   r.onstart = () => { if (r !== recog) return; recogLive = true; recogFails = 0; setMicState('live'); logDiag('luistert'); };
-  r.onresult = e => { if (r !== recog) return; recogLive = true; onSpeech(e); };
+  r.onresult = e => { if (r !== recog) return; recogLive = true; recogHeardAt = performance.now(); onSpeech(e); };
   r.onerror = e => {
     if (r !== recog) return;
     logDiag('fout', e.error);
@@ -243,21 +243,116 @@ function spawnRecog() {
     setTimeout(spawnRecog, Math.min(2000, 300 * recogFails));
   }
 }
+/* ===== eigen spraakherkenning (Vosk, draait lokaal) =====
+   Android geeft de microfoon maar aan één afnemer: neemt de app op, dan hoort Google's herkenning niets.
+   De eigen herkenner luistert naar hetzelfde microfoonsignaal als de opname, en werkt ook zonder internet. */
+const MOBIEL = /Android|iPhone|iPad/i.test(navigator.userAgent);
+function useLocal() {
+  if (S.engine === 'eigen') return true;
+  if (S.engine !== 'auto' || !/^nl/i.test(S.lang)) return false;   // eigen model is alleen Nederlands
+  return !SR || (S.record && MOBIEL);
+}
+let voskModel = null, local = null;
+function loadVosk() {
+  if (!voskModel) voskModel = (async () => {
+    setMicState('herstart', 'Spraakmodel laden…');
+    logDiag('model laden');
+    const t0 = performance.now();
+    const slow = setTimeout(() => toast('Spraakmodel laden (eenmalig ca. 40 MB)…', 8000), 1500);
+    try {
+      if (!window.Vosk) await new Promise((res, rej) => {
+        const sc = document.createElement('script');
+        sc.src = 'vosk/vosk.js'; sc.onload = res; sc.onerror = () => rej(new Error('vosk.js niet geladen'));
+        document.head.append(sc);
+      });
+      const m = await Vosk.createModel(new URL('vosk/model-nl.tar.gz', location.href).href);
+      logDiag('model klaar', ((performance.now() - t0) / 1000).toFixed(1) + ' s');
+      return m;
+    } catch (e) {
+      voskModel = null;
+      throw e;
+    } finally { clearTimeout(slow); }
+  })();
+  return voskModel;
+}
+async function startLocal() {
+  const mine = local = { stream: null, own: false, ctx: null, rec: null };
+  let model;
+  try { model = await loadVosk(); }
+  catch (e) {
+    logDiag('fout', 'model: ' + (e && e.message || e));
+    setMicState('fout', 'Spraakmodel kon niet laden');
+    toast('Eigen spraakherkenning kon niet laden. Controleer je internet (alleen de eerste keer nodig).', 6000);
+    return;
+  }
+  if (local !== mine || !recogWanted) return;
+  try {
+    if (recStream) mine.stream = recStream;
+    else { mine.stream = await getMicStream(); mine.own = true; }
+  } catch (e) { setMicState('fout', 'Geen microfoon'); toast('Microfoon niet beschikbaar: ' + e.message, 5000); return; }
+  if (local !== mine || !recogWanted) { if (mine.own) mine.stream.getTracks().forEach(t => t.stop()); return; }
+  const ctx = mine.ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const rec = mine.rec = new model.KaldiRecognizer(ctx.sampleRate);
+  const feed = (text, isFinal) => {
+    if (local !== mine || !text) return;
+    recogLive = true;
+    const r = [{ transcript: text }]; r.isFinal = isFinal;
+    lastFinal = '';                       // Vosk herhaalt eerdere zinnen niet
+    onSpeech({ resultIndex: 0, results: [r] });
+    lastFinal = '';
+  };
+  rec.on('partialresult', m => feed(m.result.partial, false));
+  rec.on('result', m => feed(m.result.text, true));
+  rec.on('error', m => logDiag('fout', 'vosk: ' + m.error));
+  const src = ctx.createMediaStreamSource(mine.stream);
+  const proc = ctx.createScriptProcessor(4096, 1, 1);
+  const mute = ctx.createGain(); mute.gain.value = 0;
+  proc.onaudioprocess = ev => { if (local === mine) rec.acceptWaveform(ev.inputBuffer); };
+  src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  recogLive = true;
+  setMicState('live', 'Luistert (eigen herkenning)');
+  logDiag('luistert', 'eigen herkenning · ' + ctx.sampleRate + ' Hz');
+}
+function stopLocal() {
+  const l = local; local = null;
+  if (!l) return;
+  try { l.rec && l.rec.remove(); } catch {}
+  if (l.ctx) l.ctx.close().catch(() => {});
+  if (l.own && l.stream) l.stream.getTracks().forEach(t => t.stop());
+}
+
 function startSpeech() {
+  if (useLocal()) {
+    stopSpeech();
+    recogWanted = true;
+    logDiag('stemvolgen aan', `versie ${VERSIE} · eigen herkenning · opname ${S.record ? 'aan' : 'uit'} · ${navigator.userAgent}`);
+    if (!/^nl/i.test(S.lang)) toast('Let op: de eigen herkenning kent alleen Nederlands.', 5000);
+    startLocal();
+    return;
+  }
   if (!SR) {
     toast('Deze browser kan geen spraak herkennen. Gebruik Chrome, Edge of Safari — of kies "Vast tempo"/"Handmatig".', 6000);
     return;
   }
   stopSpeech();
   recogWanted = true; recogFails = 0;
-  logDiag('stemvolgen aan', `versie ${VERSIE} · ${S.lang} · opname ${S.record ? 'aan' : 'uit'} · ${navigator.userAgent}`);
+  logDiag('stemvolgen aan', `versie ${VERSIE} · Google · ${S.lang} · opname ${S.record ? 'aan' : 'uit'} · ${navigator.userAgent}`);
   spawnRecog();
+  recogHeardAt = performance.now();
   watchdog = setInterval(() => {
+    // Hoort Google niets terwijl wij opnemen? Dan pakt de opname waarschijnlijk de microfoon af (Android).
+    if (recogWanted && recorder && !deafWarned && performance.now() - recogHeardAt > 12000) {
+      deafWarned = true; logDiag('google hoort niets');
+      setMicState('fout', 'Spraakherkenning hoort niets');
+      toast('De spraakherkenning hoort niets terwijl je opneemt. Kies in ⚙ Instellingen → Spraakherkenning: "Eigen".', 9000);
+    }
     if (recogWanted && !recogLive && performance.now() - recogLastStart > 3000) { logDiag('waakhond herstart'); spawnRecog(); }
   }, 1000);
 }
 function stopSpeech() {
   recogWanted = false; recogLive = false;
+  stopLocal();
   clearInterval(watchdog);
   if (recog) { recog.onstart = recog.onend = recog.onerror = recog.onresult = null; try { recog.abort(); } catch {} recog = null; }
   setMicState('uit');
@@ -535,7 +630,7 @@ function startRecorder(stream) {
   recorder.ondataavailable = e => { if (e.data.size) recChunks.push(e.data); };
   recorder.start(1000);
   recT0 = performance.now(); recPausedAcc = 0; recPausedAt = 0; recLog = [];
-  diag = []; logDiag('opname gestart', recMime);
+  logDiag('opname gestart', recMime);
   document.body.classList.add('recording');
   timerInt = setInterval(() => { $('#timer').textContent = fmtTime(recTime()); }, 250);
   startMeter(stream);
@@ -801,6 +896,7 @@ async function startOrToggle() {
 }
 async function begin() {
   if (pos >= words.length - 1) gotoLine(0);
+  diag = [];
   state = 'countdown';
   let stream = null;
   if (S.record) {
@@ -810,6 +906,7 @@ async function begin() {
       catch (e) { toast('Microfoon niet beschikbaar: ' + e.message, 5000); state = 'idle'; return; }
     }
   }
+  if (S.mode === 'speech' && useLocal()) loadVosk().catch(() => {});   // laden tijdens het aftellen
   const ok = await countdown(S.countdown);
   if (!ok) { stream && stream.getTracks().forEach(t => t.stop()); state = 'idle'; updateButtons(); return; }
   state = 'running';
@@ -998,7 +1095,7 @@ $('#dlgSettings form').addEventListener('input', e => {
   saveSettings(); showOutputs();
   if (el.name === 'split' && scriptText) { blocks = parseMarkdown(scriptText); render(curLine); }
   if (['fontSize', 'width', 'readPos'].includes(el.name)) scrollToLine(curLine, true);
-  if (state === 'running' && (el.name === 'lang' || el.name === 'wpm') && old !== v) { stopFollower(); startFollower(); }
+  if (state === 'running' && ['lang', 'wpm', 'engine'].includes(el.name) && old !== v) { stopFollower(); startFollower(); }
 });
 
 /* ================= events ================= */

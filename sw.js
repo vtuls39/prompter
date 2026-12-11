@@ -1,5 +1,5 @@
 // Offline-cache: de app werkt ook zonder internet (behalve Chrome-spraakherkenning).
-const CACHE = 'prompter-v3';
+const CACHE = 'prompter-v4';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

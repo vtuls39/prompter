@@ -88,6 +88,12 @@ en open `http://localhost:8765`.
 
 - **Stemvolgen werkt in Chrome, Edge en Safari** (niet in Firefox en Brave). Kies daar *Vast tempo* of *Handmatig*.
 - In Chrome/Edge gaat de spraakherkenning via de servers van Google/Microsoft: je hebt **internet nodig** en je stem wordt daarvoor verstuurd. De **opname zelf blijft lokaal**.
+- **Twee spraakherkenners** (⚙ Instellingen → Spraakherkenning):
+  - **Google** (in Chrome/Edge): het nauwkeurigst, heeft internet nodig.
+  - **Eigen** ([Vosk](https://alphacephei.com/vosk/), Nederlands): draait op je eigen apparaat, je stem gaat nergens heen.
+    De eerste keer wordt een taalmodel van ca. 40 MB geladen (liefst via wifi).
+  - **Automatisch** (standaard): op een telefoon mét opname de eigen herkenner, anders Google. Android geeft de
+    microfoon namelijk maar aan één app-onderdeel tegelijk: neemt Prompter op, dan hoort Google niets.
 - **Luister-indicator** rechtsonder tijdens het stemvolgen: 🎙 groen = luistert, ↻ oranje = start opnieuw, ⚠ rood = werkt niet.
 - **Android**: Chrome stopt de spraakherkenning na elke zin; Prompter start hem steeds automatisch opnieuw (je hoort soms een piepje). Loopt de markering toch niet mee, download dan bij de take **🩺 Diagnose** en stuur die mee. Als opnemen + stemvolgen tegelijk op jouw telefoon niet goed gaat, gebruik dan de telefoon als prompter en neem op met een losse recorder of je camera.
 - **Op Android** kan de browser je originele bestand niet overschrijven. Je aanpassingen werken wel direct in de app; bewaar ze met **⬇ Download .md** of **Delen… → Dropbox**.

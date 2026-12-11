@@ -190,6 +190,65 @@ test('Android: herkenning stopt na elke zin, herstart mislukt eerst → luistert
   eq(r.indicatorNaStop, true, 'indicator weg na stop');
 });
 
+test('Eigen herkenning (Vosk): luistert mee met de opname-microfoon, markering loopt mee', async ({ inApp }) => {
+  const r = await inApp(async () => {
+    // Nep-Vosk: hetzelfde gedrag als de echte bibliotheek, zonder model van 40 MB
+    const recs = [];
+    window.Vosk = { createModel: async url => ({ url, KaldiRecognizer: class {
+      constructor(rate) { this.rate = rate; this.h = {}; this.fed = 0; this.removed = false; recs.push(this); }
+      on(ev, f) { this.h[ev] = f; }
+      acceptWaveform(b) { this.fed++; }
+      remove() { this.removed = true; }
+      emit(ev, result) { this.h[ev] && this.h[ev]({ result }); }
+    } }) };
+    voskModel = null;
+    // nep-microfoon (een toon), zodat er audio door de keten loopt
+    const ac = new AudioContext(), osc = ac.createOscillator(), dest = ac.createMediaStreamDestination();
+    osc.connect(dest); osc.start();
+    const origMic = getMicStream; getMicStream = async () => dest.stream;
+    S.mode = 'speech'; S.record = true; S.engine = 'eigen'; S.countdown = 0;
+    loadText(SAMPLE, 'voorbeeld.md'); gotoLine(0);
+    await begin();
+    for (let i = 0; i < 60 && !(recs.length && recs[0].fed); i++) await __W(50);
+    const rec = recs[0], out = { regels: [] };
+    out.gedeeldeStream = local && local.stream === recStream && !local.own;
+    out.audioBinnen = rec.fed > 0;
+    rec.emit('partialresult', { partial: 'hoi allemaal en welkom' });
+    rec.emit('result', { text: 'hoi allemaal en welkom terug op het kanaal' }); out.regels.push(curLine);
+    rec.emit('partialresult', { partial: 'vandaag laat ik zien hoe je met gratis software een tijdelijk' });
+    rec.emit('result', { text: 'vandaag laat ik zien hoe je met gratis software een tijdelijk kranten gebruikt die je stem volgt' }); out.regels.push(curLine);
+    out.indicator = document.querySelector('#micState').className;
+    out.diag = diag.map(d => d.type);
+    await stop();
+    $('#dlgTakes').close();
+    out.verwijderd = rec.removed;
+    getMicStream = origMic; osc.stop(); ac.close();
+    S.engine = 'auto';
+    return out;
+  });
+  ok(r.gedeeldeStream, 'gebruikt dezelfde microfoonstream als de opname');
+  ok(r.audioBinnen, 'audio komt bij de herkenner aan');
+  eq(r.regels, [1, 2], 'markering loopt mee, ook met verkeerd verstane woorden');
+  eq(r.indicator, 'live', 'indicator groen');
+  ok(r.diag.includes('model klaar') && r.diag.includes('definitief'), 'diagnose logt model en resultaten');
+  ok(r.verwijderd, 'herkenner opgeruimd na stop');
+});
+
+test('Automatisch kiezen: telefoon + opname → eigen, anders Google', async ({ inApp }) => {
+  const r = await inApp(() => {
+    const keep = { ...S }, out = {};
+    S.engine = 'auto'; S.lang = 'nl-NL';
+    S.record = true; out.pcOpname = useLocal();
+    S.engine = 'eigen'; out.eigen = useLocal();
+    S.engine = 'google'; out.google = useLocal();
+    Object.assign(S, keep);
+    return out;
+  });
+  eq(r.pcOpname, false, 'op de computer met opname: Google');
+  eq(r.eigen, true, 'eigen gekozen: eigen');
+  eq(r.google, false, 'Google gekozen: Google');
+});
+
 /* ---------------- ondertitels uitlijnen ---------------- */
 async function toneWav(inApp, parts, dur) {
   return inApp(async (parts, dur) => {
