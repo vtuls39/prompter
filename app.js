@@ -6,7 +6,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
 /* ================= instellingen ================= */
-const VERSIE = '2026-12-11.5';   // ophogen bij elke publicatie: staat in Instellingen en in de diagnose
+const VERSIE = '2026-12-11.6';   // ophogen bij elke publicatie: staat in Instellingen en in de diagnose
 const KEY_SET = 'prompter.settings', KEY_SCRIPT = 'prompter.script';
 const DEFAULTS = {
   fontSize: innerWidth < 600 ? 32 : 48, width: innerWidth < 600 ? 100 : 80, readPos: 30, highlight: '#ffd400', mirror: false,
@@ -159,6 +159,8 @@ function follow(from, spoken, allowBack = true) {
     for (let k = 1; k <= look && p + k < words.length; k++) {
       if (similar(w, words[p + k].norm)) {
         if (k > 3 && w.length < 5) break;   // korte woorden mogen niet ver springen
+        // een kort woord ("je") mag niet het begin van een nieuwe regel overslaan
+        if (k > 1 && w.length <= 3 && p >= 0 && words[p + k].line !== words[p].line) break;
         p += k; lastHit = i; break;
       }
     }
@@ -176,9 +178,9 @@ const PAUZE_MS = 700;
 let pauseTimer = 0;
 function heardSpeech(isFinal) {
   clearTimeout(pauseTimer);
-  if (isFinal) finishLineOnPause(); else pauseTimer = setTimeout(finishLineOnPause, PAUZE_MS);
+  if (isFinal) finishLineOnPause(true); else pauseTimer = setTimeout(finishLineOnPause, PAUZE_MS);
 }
-function finishLineOnPause() {
+function finishLineOnPause(onFinal) {
   if (state !== 'running' || pos < 0 || pos >= words.length - 1) return;
   const li = words[pos].line;
   if (words[pos + 1].line !== li) return;                 // regel is al af
@@ -187,8 +189,37 @@ function finishLineOnPause() {
   const left = end - pos, said = pos - lines[li].wordStart + 1;
   if (left > 2 || said < left) return;                   // nog te veel over: gewoon wachten
   logDiag('regel afgerond', `${left} woord(en) niet herkend`);
+  // al gehoorde woorden van deze uiting tellen niet mee als 'opnieuw beginnen' (herkenning herhaalt ze)
+  afgerond = { li, t: performance.now(), skip: onFinal === true ? 0 : heardCount };
   committed = Math.max(committed, end);
   setPos(end);
+}
+/* Afronden na een pauze is een gok: begin je daarna die zin opnieuw (verspreking), dan gaan we terug. */
+let afgerond = null, heardCount = 0;
+function matchCount(toks, from, n) {
+  let c = 0;
+  for (const t of toks) for (let j = from; j < from + n && j < words.length; j++) if (similar(t, words[j].norm)) { c++; break; }
+  return c;
+}
+function maybeRestartLine(text, isFinal) {
+  if (!afgerond) return;
+  const skip = afgerond.skip;
+  if (isFinal) afgerond.skip = 0;                       // volgende uiting begint weer bij 0
+  const li = afgerond.li, next = lines[li + 1];
+  if (performance.now() - afgerond.t > 10000 || curLine !== li + 1 || !next || pos >= next.wordStart) { afgerond = null; return; }
+  const toks = tokens(text).slice(skip, skip + 4);
+  if (toks.length < 2) return;
+  const start = lines[li].wordStart;
+  const oud = matchCount(toks, start, 6), nieuw = matchCount(toks, next.wordStart, 6);
+  const begint = similar(toks[0], words[start].norm) || (words[start + 1] && similar(toks[0], words[start + 1].norm));
+  if (begint && oud >= 2 && oud > nieuw) {
+    logDiag('regel opnieuw', `${li}: ${lines[li].text.slice(0, 40)}`);
+    afgerond = null;
+    committed = start - 1; lastFinal = '';
+    setPos(committed);
+    const seg = recLog[recLog.length - 1];
+    if (recorder && seg && seg.li === li) seg.restart = true;   // ondertitel op de nieuwe poging
+  } else if (nieuw >= 2) afgerond = null;
 }
 function seqMatch(arr, s) {
   return arr.every((w, j) => s + j < words.length && s + j >= 0 && similar(w, words[s + j].norm));
@@ -388,6 +419,10 @@ function stopSpeech() {
   setMicState('uit');
 }
 function onSpeech(e) {
+  const evText = Array.from(e.results).slice(e.resultIndex).map(r => r[0].transcript).join(' ');
+  const evFinal = e.results[e.results.length - 1].isFinal;
+  if (afgerond) maybeRestartLine(evText, evFinal);
+  heardCount = evFinal ? 0 : tokens(evText).length;
   let interim = '';
   const before = committed;
   for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -826,6 +861,11 @@ async function alignTake(take) {
       a.tFirst = a.tFirst ?? b.tFirst;
       if (b.tLast != null) a.tLast = Math.max(a.tLast ?? 0, b.tLast);
     };
+    if (e.restart) {   // zin opnieuw begonnen: de mislukte poging krijgt geen ondertitel
+      while (ev.length && ev[ev.length - 1].li !== e.li && ev.length > 1 && ev[ev.length - 2].li === e.li) ev.pop();
+      if (ev.length && ev[ev.length - 1].li === e.li) ev.pop();
+      ev.push(e); continue;
+    }
     if (last && last.li === e.li) { merge(last, e); continue; }
     if (prev2 && prev2.li === e.li && e.t - last.t < 4) { ev.pop(); merge(prev2, e); continue; }
     ev.push(e);
@@ -874,7 +914,9 @@ async function alignTake(take) {
       // niet doorlopen in de volgende zin, waarvan het eerste woord al herkend was
       const cap = nxt?.tf != null ? nxt.tf - L - 0.4 : Infinity;
       if (end > cap && cap > start + 0.3) end = lastVoiced(vad, cap, start) ?? cap;
-      end = naturalEnd(vad, start, end, s.text) ?? end;
+      // een pauze middenin (bv. na een verspreking) is niet het einde als er daarna nog woorden van deze zin herkend zijn
+      const ne = naturalEnd(vad, start, end, s.text);
+      if (ne != null && !(s.tl != null && ne < anchor - 1)) end = ne;
     } else { start = Math.max(prevEnd, s.t0 - L); end = Math.max(start + 0.6, s.next - L); }
     s.start = start;
     s.end = Math.min(end + 0.15, take.duration);   // klein staartje zodat het niet abrupt verdwijnt

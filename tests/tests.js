@@ -255,6 +255,32 @@ test('Pauze na bijna uitgesproken regel: verkeerd verstaan laatste woord houdt d
   eq(r.halverwege, 2, 'halve zin + pauze: blijft staan');
 });
 
+test('Verspreking na afgeronde regel: zin opnieuw beginnen gaat terug; los "je" start geen nieuwe regel', async ({ inApp }) => {
+  const r = await inApp(async () => {
+    loadText('De boot vaart zelf weer op de rivier naar huis.\n\nWas dit een leuke tocht?\n\nTot de volgende keer!', 't.md');
+    gotoLine(0); state = 'running';
+    const say = (txt, fin) => { const res = [{ transcript: txt }]; res.isFinal = fin; lastFinal = ''; onSpeech({ resultIndex: 0, results: [res] }); heardSpeech(fin); };
+    const out = {};
+    say('de boot vaart zelf uit op de rivier', true);   // verspreking, "naar huis" niet gezegd
+    await __W(50);
+    out.afgerond = curLine;                             // gok: regel af
+    say('de boten vaart zelf', false);                  // begint opnieuw
+    out.opnieuw = curLine;
+    say('de boten vaart zelf weer op de rivier naar huis', true);
+    out.klaar = curLine;
+    // los "je" mag de volgende regel niet starten
+    gotoLine(0); setPos(lines[1].wordStart - 1); committed = pos; afgerond = null;
+    say('ook dat je', true);
+    out.losJe = { line: curLine, pos: pos - lines[1].wordStart };
+    state = 'idle';
+    return out;
+  });
+  eq(r.afgerond, 1, 'na pauze afgerond');
+  eq(r.opnieuw, 0, 'opnieuw beginnen: terug naar de zin');
+  eq(r.klaar, 1, 'zin afgemaakt: door naar de volgende');
+  eq(r.losJe.pos, -1, 'los "je" telt niet als begin van de volgende regel');
+});
+
 test('Automatisch kiezen: telefoon + opname → eigen, anders Google', async ({ inApp }) => {
   const r = await inApp(() => {
     const keep = { ...S }, out = {};
